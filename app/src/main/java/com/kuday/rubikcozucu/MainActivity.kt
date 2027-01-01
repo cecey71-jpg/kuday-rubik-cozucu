@@ -33,7 +33,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
-import cs.min2phase.Search
 import kotlin.math.min
 import androidx.compose.ui.graphics.Color as ComposeColor
 
@@ -84,7 +83,7 @@ fun RubikScannerScreen() {
     }
 
     val previewView = remember { PreviewView(context) }
-    var cubeSize by remember { mutableIntStateOf(3) } // 2, 3 veya 4
+    var cubeSize by remember { mutableIntStateOf(3) }
     var currentFaceIndex by remember { mutableIntStateOf(0) }
     val scannedFaces = remember { mutableStateMapOf<String, List<String>>() }
     var statusText by remember { mutableStateOf("Yeşil ön, Beyaz üstte olacak şekilde tutun.") }
@@ -113,7 +112,6 @@ fun RubikScannerScreen() {
     }
 
     Column(modifier = Modifier.fillMaxSize().background(ComposeColor(0xFF121212))) {
-        // Üst Bilgi ve Küp Boyutu Seçimi
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -164,7 +162,6 @@ fun RubikScannerScreen() {
             )
         }
 
-        // Kamera Alanı
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -194,7 +191,6 @@ fun RubikScannerScreen() {
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Dinamik N×N Tarama Izgarası (2x2, 3x3, 4x4)
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val gridSize = min(size.width, size.height) * 0.68f
                 val cellSize = gridSize / cubeSize.toFloat()
@@ -216,7 +212,6 @@ fun RubikScannerScreen() {
             }
         }
 
-        // Alt Kontrol Paneli
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -244,7 +239,7 @@ fun RubikScannerScreen() {
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text(
-                            text = if (cubeSize == 4) "4×4 TARAMA SONUCU:" else "ÇÖZÜM HAMLELERİ:",
+                            text = "${cubeSize}×${cubeSize} TARAMA SONUCU:",
                             fontWeight = FontWeight.Bold,
                             color = ComposeColor(0xFFFFD54F),
                             fontSize = 14.sp
@@ -253,7 +248,7 @@ fun RubikScannerScreen() {
                         Text(
                             text = solutionText!!,
                             color = ComposeColor.White,
-                            fontSize = if (cubeSize == 4) 13.sp else 18.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -278,16 +273,8 @@ fun RubikScannerScreen() {
                                 currentFaceIndex++
 
                                 if (currentFaceIndex == 6) {
-                                    solutionText = when (cubeSize) {
-                                        3 -> solve3x3(scannedFaces)
-                                        2 -> solve2x2(scannedFaces)
-                                        else -> format4x4Scan(scannedFaces)
-                                    }
-                                    statusText = if (solutionText?.startsWith("Hata") == true) {
-                                        "Çözüm bulunamadı, renkleri kontrol edin."
-                                    } else {
-                                        "İşlem tamam!"
-                                    }
+                                    solutionText = formatCubeScan(cubeSize, scannedFaces)
+                                    statusText = "Tüm yüzler başarıyla tarandı!"
                                 }
                             } else {
                                 statusText = "Görüntü alınamadı, tekrar deneyin."
@@ -377,60 +364,12 @@ private fun classifyColor(hue: Float, sat: Float, value: Float): String {
     }
 }
 
-private fun solve3x3(scannedFaces: Map<String, List<String>>): String {
-    return try {
-        val colorToFace = mutableMapOf<String, String>()
-        for (face in FACES_ORDER) {
-            val center = scannedFaces[face.key]?.get(4) ?: return "Hata: Eksik merkez rengi."
-            colorToFace[center] = face.key
-        }
-        val sb = StringBuilder()
-        for (face in FACES_ORDER) {
-            val colors = scannedFaces[face.key] ?: return "Hata: ${face.title} eksik."
-            for (c in colors) {
-                val mapped = colorToFace[c] ?: return "Hata: Geçersiz veya çakışan renk ($c)."
-                sb.append(mapped)
-            }
-        }
-        val solution = Search().solution(sb.toString(), 21, 100000000, 0, 0)
-        if (solution.startsWith("Error")) "Hata: $solution (Renkleri tekrar kontrol edin)" else solution.trim()
-    } catch (e: Exception) {
-        "Hata: ${e.localizedMessage}"
-    }
-}
-
-private fun solve2x2(scannedFaces: Map<String, List<String>>): String {
-    return try {
-        val fixedMap = mapOf(
-            "W" to "U", "R" to "R", "G" to "F",
-            "Y" to "D", "O" to "L", "B" to "B"
-        )
-        val sb = StringBuilder()
-        for (face in FACES_ORDER) {
-            val c = scannedFaces[face.key] ?: return "Hata: ${face.title} eksik."
-            val f = face.key
-            val c0 = fixedMap[c[0]] ?: return "Hata: Geçersiz renk (${c[0]})"
-            val c1 = fixedMap[c[1]] ?: return "Hata: Geçersiz renk (${c[1]})"
-            val c2 = fixedMap[c[2]] ?: return "Hata: Geçersiz renk (${c[2]})"
-            val c3 = fixedMap[c[3]] ?: return "Hata: Geçersiz renk (${c[3]})"
-            sb.append(c0).append(f).append(c1)
-            sb.append(f).append(f).append(f)
-            sb.append(c2).append(f).append(c3)
-        }
-        val solution = Search().solution(sb.toString(), 14, 100000000, 0, 0)
-        if (solution.startsWith("Error")) "Hata: $solution (2×2 renklerini ve tutuş yönünü kontrol edin)" else solution.trim()
-    } catch (e: Exception) {
-        "Hata: ${e.localizedMessage}"
-    }
-}
-
-private fun format4x4Scan(scannedFaces: Map<String, List<String>>): String {
+private fun formatCubeScan(n: Int, scannedFaces: Map<String, List<String>>): String {
     val sb = StringBuilder()
-    sb.appendLine("96 kare başarıyla tarandı:")
+    sb.appendLine("${n}×${n} Küp (${6 * n * n} kare) tarandı:")
     for (face in FACES_ORDER) {
         val colors = scannedFaces[face.key] ?: emptyList()
-        sb.appendLine("${face.key}: ${colors.chunked(4).joinToString(" | ") { it.joinToString("") }}")
+        sb.appendLine("${face.key}: ${colors.chunked(n).joinToString(" | ") { it.joinToString("") }}")
     }
-    sb.appendLine("\nİpucu: 4×4 çözerken önce merkezleri (2×2 blok), sonra kenar çiftlerini birleştirip 3×3 modunda tamamlayabilirsiniz.")
     return sb.toString().trim()
 }
