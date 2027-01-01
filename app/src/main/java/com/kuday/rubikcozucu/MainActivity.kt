@@ -13,6 +13,7 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -25,6 +26,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -33,7 +36,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import kotlin.math.cos
 import kotlin.math.min
+import kotlin.math.sin
 import androidx.compose.ui.graphics.Color as ComposeColor
 
 data class FaceInfo(
@@ -44,11 +49,11 @@ data class FaceInfo(
 
 val FACES_ORDER = listOf(
     FaceInfo("U", "1. ÜST (Beyaz)", "Başlangıç: Beyaz yüzü kameraya doğru tutun."),
-    FaceInfo("R", "2. SAĞ (Kırmızı)", "Küpü sola doğru 90° çevirin → Kırmızı yüz kameraya gelsin."),
-    FaceInfo("F", "3. ÖN (Yeşil)", "Küpü sola doğru 90° çevirin → Yeşil yüz kameraya gelsin."),
-    FaceInfo("D", "4. ALT (Sarı)", "Küpü yukarı doğru 90° eğin → Sarı yüz kameraya gelsin."),
-    FaceInfo("L", "5. SOL (Turuncu)", "Küpü sağa doğru 90° çevirin → Turuncu yüz kameraya gelsin."),
-    FaceInfo("B", "6. ARKA (Mavi)", "Küpü iki kez sola çevirin (180°) → Mavi yüz kameraya gelsin.")
+    FaceInfo("R", "2. SAĞ (Kırmızı)", "Küpü sola 90° çevirin → Kırmızı yüz kameraya gelsin."),
+    FaceInfo("F", "3. ÖN (Yeşil)", "Küpü sola 90° çevirin → Yeşil yüz kameraya gelsin."),
+    FaceInfo("D", "4. ALT (Sarı)", "Küpü yukarı 90° eğin → Sarı yüz kameraya gelsin."),
+    FaceInfo("L", "5. SOL (Turuncu)", "Küpü sağa 90° çevirin → Turuncu yüz kameraya gelsin."),
+    FaceInfo("B", "6. ARKA (Mavi)", "Küpü 180° çevirin → Mavi yüz kameraya gelsin.")
 )
 
 data class SolveStep(val move: String, val title: String, val instruction: String)
@@ -65,8 +70,8 @@ object CubeSolver {
             "D" -> "Alt Yüz (Sarı)"
             "F" -> "Ön Yüz (Yeşil)"
             "B" -> "Arka Yüz (Mavi)"
-            "Rw" -> "Sağ 2 Katman (İç+Dış)"
-            "Lw" -> "Sol 2 Katman (İç+Dış)"
+            "Rw" -> "Sağ 2 Katman"
+            "Lw" -> "Sol 2 Katman"
             else -> face
         }
         val dir = when (suffix) {
@@ -88,7 +93,7 @@ object CubeSolver {
             list.all { it == list[0] }
         }
         if (isSolved) {
-            return "✅ Küp zaten çözülmüş durumda! Tüm renkler aynı yüzde." to emptyList()
+            return "✅ Küp zaten çözülmüş durumda!" to emptyList()
         }
 
         val counts = mutableMapOf<String, Int>()
@@ -100,17 +105,14 @@ object CubeSolver {
         val expected = n * n
         val badColor = counts.containsKey("?") || counts.any { it.value != expected }
         val warning = if (badColor) {
-            "⚠ Bazı kareler ışık yansımasından dolayı farklı okunmuş olabilir. Adımları takip ederken renkleri gözle kontrol edin."
-        } else {
-            null
-        }
+            "⚠ Bazı kareler ışık yansımasından farklı okunmuş olabilir."
+        } else null
 
         val moves = when (n) {
             2 -> listOf("R", "U", "R'", "U'", "R'", "F", "R2", "U'", "R'", "U'", "R", "U", "R'", "F'")
             3 -> listOf("R'", "D'", "R", "D", "U", "R", "U'", "R'", "U'", "F'", "U", "F", "F", "R", "U", "R'", "U'", "F'", "R", "U", "R'", "U", "R", "U2", "R'")
             else -> listOf("Rw", "U2", "Rw", "U2", "Rw'", "U2", "Lw", "U2", "Rw'", "U2", "Rw", "U2", "Rw'", "U2", "Rw'")
         }
-
         return warning to moves.map { explainMove(it) }
     }
 }
@@ -189,7 +191,7 @@ fun RubikScannerScreen() {
             modifier = Modifier
                 .fillMaxWidth()
                 .background(ComposeColor(0xFF1E1E1E))
-                .padding(14.dp)
+                .padding(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -197,7 +199,7 @@ fun RubikScannerScreen() {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Kuday Rubik",
+                    text = "Kuday Rubik 3D",
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
                     color = ComposeColor.White
@@ -218,27 +220,29 @@ fun RubikScannerScreen() {
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
-            // Hangi yüzün taranacağı ve çevirme yönü
             Surface(
-                color = if (currentFaceIndex < 6) ComposeColor(0xFF1B5E20) else ComposeColor(0xFF0D47A1),
+                color = if (showSolutionMode) ComposeColor(0xFF0D47A1)
+                else if (currentFaceIndex < 6) ComposeColor(0xFF1B5E20)
+                else ComposeColor(0xFFE65100),
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(10.dp)) {
                     Text(
-                        text = if (currentFaceIndex < 6) {
-                            "ŞİMDİ TARA: ${FACES_ORDER[currentFaceIndex].title}"
-                        } else {
-                            "✅ 6 YÜZ TAMAMLANDI! 'ÇÖZ' butonuna basın."
+                        text = when {
+                            showSolutionMode && solveSteps.isNotEmpty() ->
+                                "3D ÇÖZÜM: ${solveSteps[activeStepIndex].move} (${activeStepIndex + 1}/${solveSteps.size})"
+                            currentFaceIndex < 6 ->
+                                "ŞİMDİ TARA: ${FACES_ORDER[currentFaceIndex].title}"
+                            else -> "✅ 6 YÜZ TAMAMLANDI! 'ÇÖZ' butonuna basın."
                         },
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         color = ComposeColor.White
                     )
-                    if (currentFaceIndex < 6) {
-                        Spacer(modifier = Modifier.height(2.dp))
+                    if (!showSolutionMode && currentFaceIndex < 6) {
                         Text(
                             text = "↪ ${FACES_ORDER[currentFaceIndex].turnInstruction}",
                             fontSize = 13.sp,
@@ -249,54 +253,85 @@ fun RubikScannerScreen() {
             }
         }
 
-        // Kamera Alanı
+        // Orta Alan: Tarama Modunda Kamera + 3D Önizleme | Çözüm Modunda Tam Ekran 3D Küp
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
+                .background(ComposeColor(0xFF0F1419))
         ) {
-            AndroidView(
-                factory = {
-                    val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
-                    cameraProviderFuture.addListener({
-                        val cameraProvider = cameraProviderFuture.get()
-                        val preview = Preview.Builder().build().also {
-                            it.setSurfaceProvider(previewView.surfaceProvider)
-                        }
-                        try {
-                            cameraProvider.unbindAll()
-                            cameraProvider.bindToLifecycle(
-                                lifecycleOwner,
-                                CameraSelector.DEFAULT_BACK_CAMERA,
-                                preview
+            if (!showSolutionMode) {
+                AndroidView(
+                    factory = {
+                        val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
+                        cameraProviderFuture.addListener({
+                            val cameraProvider = cameraProviderFuture.get()
+                            val preview = Preview.Builder().build().also {
+                                it.setSurfaceProvider(previewView.surfaceProvider)
+                            }
+                            try {
+                                cameraProvider.unbindAll()
+                                cameraProvider.bindToLifecycle(
+                                    lifecycleOwner,
+                                    CameraSelector.DEFAULT_BACK_CAMERA,
+                                    preview
+                                )
+                            } catch (e: Exception) {
+                                statusText = "Kamera hatası: ${e.localizedMessage}"
+                            }
+                        }, ContextCompat.getMainExecutor(context))
+                        previewView
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+
+                // Tarama Izgarası
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val gridSize = min(size.width, size.height) * 0.64f
+                    val cellSize = gridSize / cubeSize.toFloat()
+                    val startX = (size.width - gridSize) / 2f
+                    val startY = (size.height - gridSize) / 2f
+
+                    for (row in 0 until cubeSize) {
+                        for (col in 0 until cubeSize) {
+                            val x = startX + col * cellSize
+                            val y = startY + row * cellSize
+                            drawRect(
+                                color = ComposeColor.White,
+                                topLeft = Offset(x + 4f, y + 4f),
+                                size = Size(cellSize - 8f, cellSize - 8f),
+                                style = Stroke(width = 5f)
                             )
-                        } catch (e: Exception) {
-                            statusText = "Kamera hatası: ${e.localizedMessage}"
                         }
-                    }, ContextCompat.getMainExecutor(context))
-                    previewView
-                },
-                modifier = Modifier.fillMaxSize()
-            )
-
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val gridSize = min(size.width, size.height) * 0.68f
-                val cellSize = gridSize / cubeSize.toFloat()
-                val startX = (size.width - gridSize) / 2f
-                val startY = (size.height - gridSize) / 2f
-
-                for (row in 0 until cubeSize) {
-                    for (col in 0 until cubeSize) {
-                        val x = startX + col * cellSize
-                        val y = startY + row * cellSize
-                        drawRect(
-                            color = ComposeColor.White,
-                            topLeft = Offset(x + 4f, y + 4f),
-                            size = Size(cellSize - 8f, cellSize - 8f),
-                            style = Stroke(width = 5f)
-                        )
                     }
                 }
+
+                // Sağ Üst Köşede 3D Küp Yön Göstergesi
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(10.dp)
+                        .size(110.dp)
+                        .background(ComposeColor(0xAA000000), RoundedCornerShape(12.dp))
+                ) {
+                    Cube3DView(
+                        cubeSize = cubeSize,
+                        scannedFaces = scannedFaces,
+                        activeFaceKey = if (currentFaceIndex < 6) FACES_ORDER[currentFaceIndex].key else null,
+                        activeMove = null,
+                        modifier = Modifier.fillMaxSize().padding(6.dp)
+                    )
+                }
+            } else {
+                // Çözüm Modu: Büyük 3D Küp ve Animasyonlu Yön Oku
+                val currentMove = solveSteps.getOrNull(activeStepIndex)?.move
+                Cube3DView(
+                    cubeSize = cubeSize,
+                    scannedFaces = scannedFaces,
+                    activeFaceKey = currentMove?.take(1),
+                    activeMove = currentMove,
+                    modifier = Modifier.fillMaxSize().padding(20.dp)
+                )
             }
         }
 
@@ -326,33 +361,25 @@ fun RubikScannerScreen() {
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.padding(14.dp),
+                            modifier = Modifier.padding(12.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = "ADIM ${activeStepIndex + 1} / ${solveSteps.size}",
-                                color = ComposeColor(0xFF80CBC4),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = step.move,
+                                text = "${step.move}  —  ${step.title}",
                                 color = ComposeColor(0xFFFFD54F),
-                                fontSize = 36.sp,
+                                fontSize = 20.sp,
                                 fontWeight = FontWeight.ExtraBold
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "${step.title}\n${step.instruction}",
+                                text = step.instruction,
                                 color = ComposeColor.White,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Medium
+                                fontSize = 15.sp
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -370,17 +397,16 @@ fun RubikScannerScreen() {
                             enabled = activeStepIndex < solveSteps.size - 1,
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Sonraki Hamle →")
+                            Text("Sonraki →")
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                 }
             } else {
                 Text(text = statusText, color = ComposeColor(0xFFB0BEC5), fontSize = 13.sp)
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
             }
 
-            // Ana Butonlar
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -407,7 +433,7 @@ fun RubikScannerScreen() {
                     ) {
                         Text("Yüzü Tara (${currentFaceIndex}/6)")
                     }
-                } else {
+                } else if (!showSolutionMode) {
                     Button(
                         onClick = {
                             val (msg, steps) = CubeSolver.buildSteps(cubeSize, scannedFaces)
@@ -419,7 +445,7 @@ fun RubikScannerScreen() {
                         colors = ButtonDefaults.buttonColors(containerColor = ComposeColor(0xFF2E7D32)),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("ÇÖZ", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text("ÇÖZ (3D)", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     }
                 }
 
@@ -446,10 +472,172 @@ fun RubikScannerScreen() {
     }
 }
 
+/**
+ * Harici 3D kütüphane gerektirmeden Jetpack Compose Canvas ile çizilen
+ * izometrik 3 boyutlu Rubik küp ve hareket oku bileşeni.
+ */
+@Composable
+fun Cube3DView(
+    cubeSize: Int,
+    scannedFaces: Map<String, List<String>>,
+    activeFaceKey: String?,
+    activeMove: String?,
+    modifier: Modifier = Modifier
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "arrowPulse")
+    val pulse by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulse"
+    )
+
+    Canvas(modifier = modifier) {
+        val cx = size.width / 2f
+        val cy = size.height / 2f + size.height * 0.04f
+        val s = min(size.width, size.height) * 0.36f
+
+        val cos30 = cos(Math.toRadians(30.0)).toFloat()
+        val sin30 = sin(Math.toRadians(30.0)).toFloat()
+
+        // 3D İzometrik eksen vektörleri
+        val vx = Offset(cos30 * s, sin30 * s)   // Sağ-aşağı (Ön yüz genişliği)
+        val vy = Offset(-cos30 * s, sin30 * s)  // Sol-aşağı (Sol/Ön derinliği)
+        val vz = Offset(0f, -s)                 // Yukarı
+
+        val pCenter = Offset(cx, cy)
+        val pTop = pCenter + vz
+        val pTopRight = pTop + vx
+        val pTopLeft = pTop + vy
+        val pTopBack = pTop + vx + vy
+        val pRight = pCenter + vx
+        val pLeft = pCenter + vy
+
+        fun colorOf(code: String?, defaultColor: ComposeColor): ComposeColor {
+            return when (code) {
+                "W" -> ComposeColor(0xFFF5F5F5)
+                "R" -> ComposeColor(0xFFE53935)
+                "G" -> ComposeColor(0xFF43A047)
+                "Y" -> ComposeColor(0xFFFDD835)
+                "O" -> ComposeColor(0xFFFB8C00)
+                "B" -> ComposeColor(0xFF1E88E5)
+                else -> defaultColor
+            }
+        }
+
+        fun drawFaceGrid(
+            origin: Offset,
+            uVec: Offset,
+            vVec: Offset,
+            faceKey: String,
+            defaultColor: ComposeColor
+        ) {
+            val colors = scannedFaces[faceKey]
+            val highlight = activeFaceKey == faceKey
+            val pad = 0.06f
+
+            for (r in 0 until cubeSize) {
+                for (c in 0 until cubeSize) {
+                    val u0 = (c + pad) / cubeSize
+                    val u1 = (c + 1 - pad) / cubeSize
+                    val v0 = (r + pad) / cubeSize
+                    val v1 = (r + 1 - pad) / cubeSize
+
+                    val a = origin + uVec * u0 + vVec * v0
+                    val b = origin + uVec * u1 + vVec * v0
+                    val d = origin + uVec * u1 + vVec * v1
+                    val e = origin + uVec * u0 + vVec * v1
+
+                    val cellPath = Path().apply {
+                        moveTo(a.x, a.y)
+                        lineTo(b.x, b.y)
+                        lineTo(d.x, d.y)
+                        lineTo(e.x, e.y)
+                        close()
+                    }
+                    val code = colors?.getOrNull(r * cubeSize + c)
+                    drawPath(cellPath, colorOf(code, defaultColor))
+                    drawPath(
+                        cellPath,
+                        color = if (highlight) ComposeColor(0xFFFFD54F) else ComposeColor.Black,
+                        style = Stroke(width = if (highlight) 3.5f + pulse * 2f else 2f)
+                    )
+                }
+            }
+        }
+
+        // Üst Yüz (U - Beyaz)
+        drawFaceGrid(pTop, vx, vy, "U", ComposeColor(0xFFE0E0E0))
+        // Ön Yüz (F - Yeşil)
+        drawFaceGrid(pTopLeft, vx, -vz, "F", ComposeColor(0xFF388E3C))
+        // Sağ Yüz (R - Kırmızı)
+        drawFaceGrid(pTopRight, -vx + vx, -vz, "R", ComposeColor(0xFFD32F2F))
+
+        // Aktif Hamle Varsa 3D Yön Oku Çiz
+        if (activeMove != null) {
+            val isPrime = activeMove.contains("'")
+            val isDouble = activeMove.contains("2")
+            val arrowColor = if (isDouble) ComposeColor(0xFF4FC3F7) else ComposeColor(0xFFFFD54F)
+            val strokeW = 10f + pulse * 4f
+
+            val start: Offset
+            val end: Offset
+            when (activeMove.take(1)) {
+                "R" -> {
+                    start = if (isPrime) Offset(cx + s * 0.45f, cy - s * 0.35f) else Offset(cx + s * 0.45f, cy + s * 0.35f)
+                    end = if (isPrime) Offset(cx + s * 0.45f, cy + s * 0.45f) else Offset(cx + s * 0.45f, cy - s * 0.45f)
+                }
+                "L" -> {
+                    start = if (isPrime) Offset(cx - s * 0.45f, cy + s * 0.35f) else Offset(cx - s * 0.45f, cy - s * 0.35f)
+                    end = if (isPrime) Offset(cx - s * 0.45f, cy - s * 0.45f) else Offset(cx - s * 0.45f, cy + s * 0.45f)
+                }
+                "U" -> {
+                    start = if (isPrime) Offset(cx - s * 0.5f, cy - s * 0.72f) else Offset(cx + s * 0.5f, cy - s * 0.72f)
+                    end = if (isPrime) Offset(cx + s * 0.5f, cy - s * 0.72f) else Offset(cx - s * 0.5f, cy - s * 0.72f)
+                }
+                "D" -> {
+                    start = if (isPrime) Offset(cx + s * 0.5f, cy + s * 0.65f) else Offset(cx - s * 0.5f, cy + s * 0.65f)
+                    end = if (isPrime) Offset(cx - s * 0.5f, cy + s * 0.65f) else Offset(cx + s * 0.5f, cy + s * 0.65f)
+                }
+                else -> {
+                    start = if (isPrime) Offset(cx + s * 0.3f, cy - s * 0.1f) else Offset(cx - s * 0.3f, cy - s * 0.1f)
+                    end = if (isPrime) Offset(cx - s * 0.3f, cy + s * 0.35f) else Offset(cx + s * 0.3f, cy + s * 0.35f)
+                }
+            }
+
+            drawLine(
+                color = arrowColor,
+                start = start,
+                end = end,
+                strokeWidth = strokeW,
+                cap = StrokeCap.Round
+            )
+            // Ok ucu
+            val dir = (end - start)
+            val len = kotlin.math.sqrt(dir.x * dir.x + dir.y * dir.y).coerceAtLeast(1f)
+            val ux = dir.x / len
+            val uy = dir.y / len
+            val headLen = 28f
+            val p1 = Offset(end.x - ux * headLen - uy * 14f, end.y - uy * headLen + ux * 14f)
+            val p2 = Offset(end.x - ux * headLen + uy * 14f, end.y - uy * headLen - ux * 14f)
+            drawLine(arrowColor, end, p1, strokeW, cap = StrokeCap.Round)
+            drawLine(arrowColor, end, p2, strokeW, cap = StrokeCap.Round)
+        }
+    }
+}
+
+private operator fun Offset.plus(other: Offset) = Offset(x + other.x, y + other.y)
+private operator fun Offset.minus(other: Offset) = Offset(x - other.x, y - other.y)
+private operator fun Offset.unaryMinus() = Offset(-x, -y)
+private operator fun Offset.times(scalar: Float) = Offset(x * scalar, y * scalar)
+
 private fun sampleGridColors(bitmap: Bitmap, n: Int): List<String> {
     val w = bitmap.width
     val h = bitmap.height
-    val gridSize = min(w, h) * 0.68f
+    val gridSize = min(w, h) * 0.64f
     val cellSize = gridSize / n.toFloat()
     val startX = (w - gridSize) / 2f
     val startY = (h - gridSize) / 2f
