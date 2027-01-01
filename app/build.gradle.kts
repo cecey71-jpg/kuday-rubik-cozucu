@@ -49,7 +49,4 @@ dependencies {
     implementation("androidx.camera:camera-camera2:$cameraxVersion")
     implementation("androidx.camera:camera-lifecycle:$cameraxVersion")
     implementation("androidx.camera:camera-view:$cameraxVersion")
-
-    // Rubik Kup Cozucu (min2phase / Kociemba)
-    implementation("com.github.cs0x7f:min2phase:master-SNAPSHOT")
 }
