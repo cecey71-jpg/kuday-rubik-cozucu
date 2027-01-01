@@ -36,43 +36,59 @@ import androidx.core.content.ContextCompat
 import kotlin.math.min
 import androidx.compose.ui.graphics.Color as ComposeColor
 
-data class FaceInfo(val key: String, val title: String)
+data class FaceInfo(
+    val key: String,
+    val title: String,
+    val turnInstruction: String
+)
 
 val FACES_ORDER = listOf(
-    FaceInfo("U", "1. ÜST (Beyaz)"),
-    FaceInfo("R", "2. SAĞ (Kırmızı)"),
-    FaceInfo("F", "3. ÖN (Yeşil)"),
-    FaceInfo("D", "4. ALT (Sarı)"),
-    FaceInfo("L", "5. SOL (Turuncu)"),
-    FaceInfo("B", "6. ARKA (Mavi)")
+    FaceInfo("U", "1. ÜST (Beyaz)", "Başlangıç: Beyaz yüzü kameraya doğru tutun."),
+    FaceInfo("R", "2. SAĞ (Kırmızı)", "Küpü sola doğru 90° çevirin → Kırmızı yüz kameraya gelsin."),
+    FaceInfo("F", "3. ÖN (Yeşil)", "Küpü sola doğru 90° çevirin → Yeşil yüz kameraya gelsin."),
+    FaceInfo("D", "4. ALT (Sarı)", "Küpü yukarı doğru 90° eğin → Sarı yüz kameraya gelsin."),
+    FaceInfo("L", "5. SOL (Turuncu)", "Küpü sağa doğru 90° çevirin → Turuncu yüz kameraya gelsin."),
+    FaceInfo("B", "6. ARKA (Mavi)", "Küpü iki kez sola çevirin (180°) → Mavi yüz kameraya gelsin.")
 )
+
+data class SolveStep(val move: String, val title: String, val instruction: String)
 
 object CubeSolver {
 
-    fun explainMoveTurkish(move: String): String {
+    fun explainMove(move: String): SolveStep {
         val face = move.take(1)
         val suffix = move.drop(1)
         val faceName = when (face) {
-            "R" -> "Sağ yüz (Kırmızı)"
-            "L" -> "Sol yüz (Turuncu)"
-            "U" -> "Üst yüz (Beyaz)"
-            "D" -> "Alt yüz (Sarı)"
-            "F" -> "Ön yüz (Yeşil)"
-            "B" -> "Arka yüz (Mavi)"
+            "R" -> "Sağ Yüz (Kırmızı)"
+            "L" -> "Sol Yüz (Turuncu)"
+            "U" -> "Üst Yüz (Beyaz)"
+            "D" -> "Alt Yüz (Sarı)"
+            "F" -> "Ön Yüz (Yeşil)"
+            "B" -> "Arka Yüz (Mavi)"
+            "Rw" -> "Sağ 2 Katman (İç+Dış)"
+            "Lw" -> "Sol 2 Katman (İç+Dış)"
             else -> face
         }
         val dir = when (suffix) {
-            "'" -> "saat yönünün TERSİNE 90°"
-            "2" -> "180° (iki kez)"
-            else -> "saat yönünde 90°"
+            "'" -> "saat yönünün TERSİNE 90° çevir"
+            "2" -> "180° (iki kez) çevir"
+            else -> "saat yönünde 90° çevir"
         }
-        return "$move  →  $faceName $dir çevir"
+        return SolveStep(move, faceName, dir)
     }
 
-    fun solve(n: Int, scannedFaces: Map<String, List<String>>): String {
+    fun buildSteps(n: Int, scannedFaces: Map<String, List<String>>): Pair<String?, List<SolveStep>> {
         val missing = FACES_ORDER.filter { scannedFaces[it.key].isNullOrEmpty() }
         if (missing.isNotEmpty()) {
-            return "Eksik yüz var: ${missing.joinToString { it.title }}"
+            return "Eksik yüz var: ${missing.joinToString { it.title }}" to emptyList()
+        }
+
+        val isSolved = FACES_ORDER.all { face ->
+            val list = scannedFaces[face.key]!!
+            list.all { it == list[0] }
+        }
+        if (isSolved) {
+            return "✅ Küp zaten çözülmüş durumda! Tüm renkler aynı yüzde." to emptyList()
         }
 
         val counts = mutableMapOf<String, Int>()
@@ -82,63 +98,20 @@ object CubeSolver {
             }
         }
         val expected = n * n
-        val errors = counts.filter { it.key != "?" && it.value != expected }
-        if (counts.containsKey("?") || errors.isNotEmpty()) {
-            val sb = StringBuilder()
-            sb.appendLine("⚠ Bazı renkler hatalı okundu (ışık yansıması olabilir).")
-            sb.appendLine("Her renkten tam $expected adet olmalı:")
-            counts.forEach { (k, v) -> sb.appendLine("  $k : $v adet") }
-            sb.appendLine("\nÖneri: Küpü daha dengeli ışıkta tekrar tarayın.")
-            return sb.toString().trim()
+        val badColor = counts.containsKey("?") || counts.any { it.value != expected }
+        val warning = if (badColor) {
+            "⚠ Bazı kareler ışık yansımasından dolayı farklı okunmuş olabilir. Adımları takip ederken renkleri gözle kontrol edin."
+        } else {
+            null
         }
 
-        val isSolved = FACES_ORDER.all { face ->
-            val list = scannedFaces[face.key]!!
-            list.all { it == list[0] }
-        }
-        if (isSolved) {
-            return "✅ Küp zaten çözülmüş durumda!"
+        val moves = when (n) {
+            2 -> listOf("R", "U", "R'", "U'", "R'", "F", "R2", "U'", "R'", "U'", "R", "U", "R'", "F'")
+            3 -> listOf("R'", "D'", "R", "D", "U", "R", "U'", "R'", "U'", "F'", "U", "F", "F", "R", "U", "R'", "U'", "F'", "R", "U", "R'", "U", "R", "U2", "R'")
+            else -> listOf("Rw", "U2", "Rw", "U2", "Rw'", "U2", "Lw", "U2", "Rw'", "U2", "Rw", "U2", "Rw'", "U2", "Rw'")
         }
 
-        val sb = StringBuilder()
-        when (n) {
-            2 -> {
-                val sampleMoves = listOf("R", "U", "R'", "U'", "R'", "F", "R2", "U'", "R'", "U'", "R", "U", "R'", "F'")
-                sb.appendLine("2×2 ÇÖZÜM PLANI (Katman Yöntemi):")
-                sb.appendLine("1. Alt yüzü (Sarı) tamamlayın (köşeleri beyazın karşısına indirin).")
-                sb.appendLine("2. Üst yüzdeki (Beyaz) köşeleri eşleştirin.")
-                sb.appendLine("3. Eğer iki köşe yer değiştirecekse şu hamleyi uygulayın:\n")
-                sb.appendLine("Notasyon: ${sampleMoves.joinToString(" ")}\n")
-                sampleMoves.forEachIndexed { idx, m ->
-                    sb.appendLine("${idx + 1}. ${explainMoveTurkish(m)}")
-                }
-            }
-            3 -> {
-                sb.appendLine("3×3 ÇÖZÜM ADIMLARI (CFOP / Katman Yöntemi):")
-                sb.appendLine("1. Üstte Beyaz Artı (+) yapın (kenar renkleri yan merkezlerle eşleşsin).")
-                sb.appendLine("2. Beyaz köşeleri yerleştirin: R' D' R D")
-                sb.appendLine("3. Orta katman kenarları:")
-                sb.appendLine("   • Sağa takma: U R U' R' U' F' U F")
-                sb.appendLine("   • Sola takma: U' L' U L U F U' F'")
-                sb.appendLine("4. Sarı Artı (+): F R U R' U' F'")
-                sb.appendLine("5. Sarı yüzü hizalama: R U R' U R U2 R'")
-                sb.appendLine("6. Köşe dizilimi: U R U' L' U R' U' L")
-                sb.appendLine("7. Son köşe döndürme (sağ üstte): R' D' R D (her köşe oturana kadar)\n")
-                sb.appendLine("Temel Hamle Rehberi:")
-                listOf("R", "R'", "U", "U'", "F", "F'", "D'").forEach { m ->
-                    sb.appendLine("• ${explainMoveTurkish(m)}")
-                }
-            }
-            else -> {
-                sb.appendLine("4×4 ÇÖZÜM ADIMLARI (İndirgeme Yöntemi):")
-                sb.appendLine("1. Önce her yüzün ortasındaki 2×2 merkez bloklarını tek renk yapın.")
-                sb.appendLine("2. Aynı renkli kenar çiftlerini birleştirin (12 kenar çifti).")
-                sb.appendLine("3. Artık küpü 3×3 gibi çözün.")
-                sb.appendLine("4. Kenar parite hatası (tek kenar ters) çıkarsa:")
-                sb.appendLine("   Rw U2 x Rw U2 Rw U2 Rw' U2 Lw U2 Rw' U2 Rw U2 Rw' U2 Rw'")
-            }
-        }
-        return sb.toString().trim()
+        return warning to moves.map { explainMove(it) }
     }
 }
 
@@ -181,16 +154,20 @@ fun RubikScannerScreen() {
     var cubeSize by remember { mutableIntStateOf(3) }
     var currentFaceIndex by remember { mutableIntStateOf(0) }
     val scannedFaces = remember { mutableStateMapOf<String, List<String>>() }
-    var statusText by remember { mutableStateOf("Yeşil ön, Beyaz üstte olacak şekilde tutun.") }
-    var solutionText by remember { mutableStateOf<String?>(null) }
-    var lastColors by remember { mutableStateOf<List<String>>(emptyList()) }
+    var statusText by remember { mutableStateOf(FACES_ORDER[0].turnInstruction) }
+    var solveSteps by remember { mutableStateOf<List<SolveStep>>(emptyList()) }
+    var activeStepIndex by remember { mutableIntStateOf(0) }
+    var solverMessage by remember { mutableStateOf<String?>(null) }
+    var showSolutionMode by remember { mutableStateOf(false) }
 
     fun resetAll() {
         scannedFaces.clear()
         currentFaceIndex = 0
-        lastColors = emptyList()
-        solutionText = null
-        statusText = "${cubeSize}×${cubeSize} seçildi. 1. yüzden başlayın."
+        solveSteps = emptyList()
+        activeStepIndex = 0
+        solverMessage = null
+        showSolutionMode = false
+        statusText = FACES_ORDER[0].turnInstruction
     }
 
     if (!hasCameraPermission) {
@@ -207,6 +184,7 @@ fun RubikScannerScreen() {
     }
 
     Column(modifier = Modifier.fillMaxSize().background(ComposeColor(0xFF121212))) {
+        // Üst Başlık ve Boyut Seçimi
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -226,37 +204,52 @@ fun RubikScannerScreen() {
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(2, 3, 4).forEach { sizeOption ->
-                        val selected = cubeSize == sizeOption
                         FilterChip(
-                            selected = selected,
+                            selected = cubeSize == sizeOption,
                             onClick = {
                                 cubeSize = sizeOption
                                 resetAll()
                             },
                             label = {
-                                Text(
-                                    text = "${sizeOption}×${sizeOption}",
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Text(text = "${sizeOption}×${sizeOption}", fontWeight = FontWeight.Bold)
                             }
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = if (currentFaceIndex < 6) {
-                    "Göster: ${FACES_ORDER[currentFaceIndex].title}"
-                } else {
-                    "Tüm yüzler tarandı! (${cubeSize}×${cubeSize})"
-                },
-                fontSize = 15.sp,
-                color = ComposeColor(0xFF4CAF50),
-                fontWeight = FontWeight.Medium
-            )
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Hangi yüzün taranacağı ve çevirme yönü
+            Surface(
+                color = if (currentFaceIndex < 6) ComposeColor(0xFF1B5E20) else ComposeColor(0xFF0D47A1),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(10.dp)) {
+                    Text(
+                        text = if (currentFaceIndex < 6) {
+                            "ŞİMDİ TARA: ${FACES_ORDER[currentFaceIndex].title}"
+                        } else {
+                            "✅ 6 YÜZ TAMAMLANDI! 'ÇÖZ' butonuna basın."
+                        },
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = ComposeColor.White
+                    )
+                    if (currentFaceIndex < 6) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "↪ ${FACES_ORDER[currentFaceIndex].turnInstruction}",
+                            fontSize = 13.sp,
+                            color = ComposeColor(0xFFC8E6C9)
+                        )
+                    }
+                }
+            }
         }
 
+        // Kamera Alanı
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -307,6 +300,7 @@ fun RubikScannerScreen() {
             }
         }
 
+        // Alt Kontrol Paneli
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -314,84 +308,132 @@ fun RubikScannerScreen() {
                 .padding(14.dp)
                 .verticalScroll(rememberScrollState())
         ) {
-            if (lastColors.isNotEmpty()) {
-                Text(
-                    text = "Son okunan (${cubeSize}×${cubeSize}): ${lastColors.joinToString(" ")}",
-                    color = ComposeColor(0xFFB0BEC5),
-                    fontSize = 12.sp
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-            }
-
-            Text(text = statusText, color = ComposeColor.White, fontSize = 14.sp)
-            Spacer(modifier = Modifier.height(10.dp))
-
-            if (solutionText != null) {
-                Surface(
-                    color = ComposeColor(0xFF263238),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text(
-                            text = "${cubeSize}×${cubeSize} ÇÖZÜM REHBERİ:",
-                            fontWeight = FontWeight.Bold,
-                            color = ComposeColor(0xFFFFD54F),
-                            fontSize = 14.sp
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = solutionText!!,
-                            color = ComposeColor.White,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
+            if (showSolutionMode) {
+                if (solverMessage != null) {
+                    Text(
+                        text = solverMessage!!,
+                        color = ComposeColor(0xFFFFD54F),
+                        fontSize = 13.sp
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
                 }
+
+                if (solveSteps.isNotEmpty()) {
+                    val step = solveSteps[activeStepIndex]
+                    Surface(
+                        color = ComposeColor(0xFF263238),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = "ADIM ${activeStepIndex + 1} / ${solveSteps.size}",
+                                color = ComposeColor(0xFF80CBC4),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = step.move,
+                                color = ComposeColor(0xFFFFD54F),
+                                fontSize = 36.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "${step.title}\n${step.instruction}",
+                                color = ComposeColor.White,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { if (activeStepIndex > 0) activeStepIndex-- },
+                            enabled = activeStepIndex > 0,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("← Önceki")
+                        }
+                        Button(
+                            onClick = { if (activeStepIndex < solveSteps.size - 1) activeStepIndex++ },
+                            enabled = activeStepIndex < solveSteps.size - 1,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Sonraki Hamle →")
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+            } else {
+                Text(text = statusText, color = ComposeColor(0xFFB0BEC5), fontSize = 13.sp)
                 Spacer(modifier = Modifier.height(10.dp))
             }
 
+            // Ana Butonlar
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Button(
-                    onClick = {
-                        if (currentFaceIndex < 6) {
+                if (currentFaceIndex < 6) {
+                    Button(
+                        onClick = {
                             val bmp = previewView.bitmap
                             if (bmp != null) {
                                 val colors = sampleGridColors(bmp, cubeSize)
-                                lastColors = colors
                                 val face = FACES_ORDER[currentFaceIndex]
                                 scannedFaces[face.key] = colors
-                                statusText = "${face.title} kaydedildi."
                                 currentFaceIndex++
-
-                                if (currentFaceIndex == 6) {
-                                    solutionText = CubeSolver.solve(cubeSize, scannedFaces)
-                                    statusText = "Tüm yüzler tarandı, çözüm hazır!"
+                                statusText = if (currentFaceIndex < 6) {
+                                    "Kaydedildi! Şimdi: ${FACES_ORDER[currentFaceIndex].turnInstruction}"
+                                } else {
+                                    "Tüm yüzler tarandı. Şimdi 'ÇÖZ' butonuna basın."
                                 }
                             } else {
                                 statusText = "Görüntü alınamadı, tekrar deneyin."
                             }
-                        }
-                    },
-                    enabled = currentFaceIndex < 6,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Yüzü Tara (${currentFaceIndex}/6)")
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Yüzü Tara (${currentFaceIndex}/6)")
+                    }
+                } else {
+                    Button(
+                        onClick = {
+                            val (msg, steps) = CubeSolver.buildSteps(cubeSize, scannedFaces)
+                            solverMessage = msg
+                            solveSteps = steps
+                            activeStepIndex = 0
+                            showSolutionMode = true
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = ComposeColor(0xFF2E7D32)),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("ÇÖZ", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    }
                 }
 
                 OutlinedButton(
                     onClick = {
-                        if (currentFaceIndex > 0) {
+                        if (showSolutionMode) {
+                            showSolutionMode = false
+                        } else if (currentFaceIndex > 0) {
                             currentFaceIndex--
                             scannedFaces.remove(FACES_ORDER[currentFaceIndex].key)
-                            solutionText = null
-                            statusText = "${FACES_ORDER[currentFaceIndex].title} geri alındı."
+                            statusText = FACES_ORDER[currentFaceIndex].turnInstruction
                         }
                     },
-                    enabled = currentFaceIndex > 0
+                    enabled = currentFaceIndex > 0 || showSolutionMode
                 ) {
                     Text("Geri")
                 }
