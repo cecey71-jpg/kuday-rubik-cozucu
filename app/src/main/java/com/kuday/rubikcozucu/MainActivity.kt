@@ -16,6 +16,8 @@ import androidx.camera.view.PreviewView
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,6 +53,19 @@ val FACES_ORDER = listOf(
     FaceInfo("L", "5. SOL (Turuncu)", "Küpü sağa 90° çevirin → Turuncu yüz kameraya gelsin."),
     FaceInfo("B", "6. ARKA (Mavi)", "Küpü 180° çevirin → Mavi yüz kameraya gelsin.")
 )
+
+val COLOR_CYCLE = listOf("W", "R", "G", "Y", "O", "B")
+
+fun composeColorOf(code: String?, defaultColor: ComposeColor = ComposeColor.DarkGray): ComposeColor =
+    when (code) {
+        "W" -> ComposeColor(0xFFF5F5F5)
+        "R" -> ComposeColor(0xFFE53935)
+        "G" -> ComposeColor(0xFF43A047)
+        "Y" -> ComposeColor(0xFFFDD835)
+        "O" -> ComposeColor(0xFFFB8C00)
+        "B" -> ComposeColor(0xFF1E88E5)
+        else -> defaultColor
+    }
 
 data class SolveStep(val move: String, val title: String, val instruction: String)
 
@@ -95,7 +110,9 @@ object CubeSolver {
         }
         val expected = n * n
         val badColor = counts.containsKey("?") || counts.any { it.value != expected }
-        val warning = if (badColor) "⚠ Bazı kareler ışık yansımasından farklı okunmuş olabilir." else null
+        val warning = if (badColor) {
+            "⚠ Renk sayılarında uyuşmazlık var (her renkten $expected adet olmalı). Kareye dokunup düzeltebilirsiniz."
+        } else null
 
         val moves = when (n) {
             2 -> listOf("R", "U", "R'", "U'", "R'", "F", "R2", "U'", "R'", "U'", "R", "U", "R'", "F'")
@@ -154,11 +171,8 @@ fun RubikScannerScreen() {
     LaunchedEffect(isAutoPlaying, showSolutionMode, activeStepIndex, solveSteps.size) {
         if (isAutoPlaying && showSolutionMode && solveSteps.isNotEmpty()) {
             delay(2800L)
-            if (activeStepIndex < solveSteps.size - 1) {
-                activeStepIndex++
-            } else {
-                isAutoPlaying = false
-            }
+            if (activeStepIndex < solveSteps.size - 1) activeStepIndex++
+            else isAutoPlaying = false
         }
     }
 
@@ -192,14 +206,14 @@ fun RubikScannerScreen() {
             modifier = Modifier
                 .fillMaxWidth()
                 .background(ComposeColor(0xFF1E1E1E))
-                .padding(12.dp)
+                .padding(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Kuday Rubik 3D", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = ComposeColor.White)
+                Text("Kuday Rubik 3D", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = ComposeColor.White)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(2, 3, 4).forEach { sizeOption ->
                         FilterChip(
@@ -214,7 +228,7 @@ fun RubikScannerScreen() {
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
             Surface(
                 color = if (showSolutionMode) ComposeColor(0xFF0D47A1)
@@ -223,25 +237,47 @@ fun RubikScannerScreen() {
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(10.dp)) {
+                Column(modifier = Modifier.padding(8.dp)) {
                     Text(
                         text = when {
                             showSolutionMode && solveSteps.isNotEmpty() ->
                                 "ADIM ${activeStepIndex + 1}/${solveSteps.size}: ${solveSteps[activeStepIndex].move}"
                             currentFaceIndex < 6 ->
                                 "ŞİMDİ TARA: ${FACES_ORDER[currentFaceIndex].title}"
-                            else -> "✅ 6 YÜZ TAMAMLANDI! 'ÇÖZ (3D)' butonuna basın."
+                            else -> "✅ 6 YÜZ KAYITLI! Renkleri kontrol edip 'ÇÖZ (3D)' butonuna basın."
                         },
-                        fontSize = 15.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = ComposeColor.White
                     )
                     if (!showSolutionMode && currentFaceIndex < 6) {
                         Text(
                             text = "↪ ${FACES_ORDER[currentFaceIndex].turnInstruction}",
-                            fontSize = 13.sp,
+                            fontSize = 12.sp,
                             color = ComposeColor(0xFFC8E6C9)
                         )
+                    }
+                }
+            }
+
+            // Kayıtlı 6 yüzün renkli mini özeti
+            if (scannedFaces.isNotEmpty() && !showSolutionMode) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    FACES_ORDER.forEach { face ->
+                        val colors = scannedFaces[face.key]
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = face.key,
+                                fontSize = 10.sp,
+                                color = if (colors != null) ComposeColor(0xFF81C784) else ComposeColor.Gray,
+                                fontWeight = FontWeight.Bold
+                            )
+                            MiniFaceGrid(cubeSize = cubeSize, colors = colors, cellDp = 9)
+                        }
                     }
                 }
             }
@@ -280,7 +316,7 @@ fun RubikScannerScreen() {
                 )
 
                 Canvas(modifier = Modifier.fillMaxSize()) {
-                    val gridSize = min(size.width, size.height) * 0.64f
+                    val gridSize = min(size.width, size.height) * 0.62f
                     val cellSize = gridSize / cubeSize.toFloat()
                     val startX = (size.width - gridSize) / 2f
                     val startY = (size.height - gridSize) / 2f
@@ -299,12 +335,11 @@ fun RubikScannerScreen() {
                     }
                 }
 
-                // Tarama sırasında sağ üstte otomatik dönen 3D önizleme
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(10.dp)
-                        .size(130.dp)
+                        .size(120.dp)
                         .background(ComposeColor(0xBB000000), RoundedCornerShape(12.dp))
                 ) {
                     val scanTargetFace = FACES_ORDER.getOrNull(currentFaceIndex)?.key ?: "F"
@@ -319,7 +354,6 @@ fun RubikScannerScreen() {
                     )
                 }
             } else {
-                // Çözüm Modu: Tam Ekran Kendi Kendine Dönen 3D Küp
                 val currentMove = solveSteps.getOrNull(activeStepIndex)?.move
                 RealRotatingCube3D(
                     cubeSize = cubeSize,
@@ -338,12 +372,36 @@ fun RubikScannerScreen() {
             modifier = Modifier
                 .fillMaxWidth()
                 .background(ComposeColor(0xFF1E1E1E))
-                .padding(14.dp)
+                .padding(12.dp)
                 .verticalScroll(rememberScrollState())
         ) {
+            // Son taranan yüzün düzenlenebilir renkli kareleri
+            val lastFaceKey = if (!showSolutionMode && currentFaceIndex > 0) FACES_ORDER[currentFaceIndex - 1].key else null
+            val lastColors = lastFaceKey?.let { scannedFaces[it] }
+            if (lastFaceKey != null && lastColors != null) {
+                Text(
+                    text = "Son kayıt (${FACES_ORDER[currentFaceIndex - 1].title}) — yanlış renk varsa dokunup düzelt:",
+                    color = ComposeColor(0xFFB0BEC5),
+                    fontSize = 11.sp
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                EditableFaceGrid(
+                    cubeSize = cubeSize,
+                    colors = lastColors,
+                    onCellClick = { index ->
+                        val cur = lastColors[index]
+                        val nextIdx = (COLOR_CYCLE.indexOf(cur) + 1) % COLOR_CYCLE.size
+                        val updated = lastColors.toMutableList()
+                        updated[index] = COLOR_CYCLE[nextIdx]
+                        scannedFaces[lastFaceKey] = updated
+                    }
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+
             if (showSolutionMode) {
                 if (solverMessage != null) {
-                    Text(solverMessage!!, color = ComposeColor(0xFFFFD54F), fontSize = 13.sp)
+                    Text(solverMessage!!, color = ComposeColor(0xFFFFD54F), fontSize = 12.sp)
                     Spacer(modifier = Modifier.height(6.dp))
                 }
 
@@ -355,17 +413,16 @@ fun RubikScannerScreen() {
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.padding(12.dp),
+                            modifier = Modifier.padding(10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
                                 text = "${step.move}  —  ${step.title}",
                                 color = ComposeColor(0xFFFFD54F),
-                                fontSize = 20.sp,
+                                fontSize = 19.sp,
                                 fontWeight = FontWeight.ExtraBold
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(step.instruction, color = ComposeColor.White, fontSize = 15.sp)
+                            Text(step.instruction, color = ComposeColor.White, fontSize = 14.sp)
                         }
                     }
 
@@ -395,7 +452,7 @@ fun RubikScannerScreen() {
                                 containerColor = if (isAutoPlaying) ComposeColor(0xFFC62828) else ComposeColor(0xFF1565C0)
                             ),
                             modifier = Modifier.weight(1f)
-                        ) { Text(if (isAutoPlaying) "Durdur" else "▶ Otomatik") }
+                        ) { Text(if (isAutoPlaying) "Durdur" else "▶ Oto") }
 
                         Button(
                             onClick = {
@@ -408,7 +465,7 @@ fun RubikScannerScreen() {
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                 }
-            } else {
+            } else if (lastColors == null) {
                 Text(statusText, color = ComposeColor(0xFFB0BEC5), fontSize = 13.sp)
                 Spacer(modifier = Modifier.height(8.dp))
             }
@@ -429,7 +486,7 @@ fun RubikScannerScreen() {
                                 statusText = if (currentFaceIndex < 6) {
                                     "Kaydedildi! Şimdi: ${FACES_ORDER[currentFaceIndex].turnInstruction}"
                                 } else {
-                                    "Tüm yüzler tarandı. Şimdi 'ÇÖZ (3D)' butonuna basın."
+                                    "Tüm yüzler kaydedildi. Renkleri kontrol edip 'ÇÖZ (3D)' butonuna basın."
                                 }
                             } else {
                                 statusText = "Görüntü alınamadı, tekrar deneyin."
@@ -471,6 +528,49 @@ fun RubikScannerScreen() {
     }
 }
 
+@Composable
+fun MiniFaceGrid(cubeSize: Int, colors: List<String>?, cellDp: Int) {
+    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        for (r in 0 until cubeSize) {
+            Row(horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+                for (c in 0 until cubeSize) {
+                    val code = colors?.getOrNull(r * cubeSize + c)
+                    Box(
+                        modifier = Modifier
+                            .size(cellDp.dp)
+                            .background(composeColorOf(code, ComposeColor(0xFF333333)), RoundedCornerShape(1.dp))
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun EditableFaceGrid(cubeSize: Int, colors: List<String>, onCellClick: (Int) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            for (r in 0 until cubeSize) {
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    for (c in 0 until cubeSize) {
+                        val idx = r * cubeSize + c
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .background(composeColorOf(colors.getOrNull(idx)), RoundedCornerShape(4.dp))
+                                .border(1.dp, ComposeColor.Black, RoundedCornerShape(4.dp))
+                                .clickable { onCellClick(idx) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 data class Vec3(val x: Float, val y: Float, val z: Float)
 
 data class FaceQuad3D(
@@ -495,10 +595,6 @@ private fun rotateZ(p: Vec3, rad: Float): Vec3 {
     return Vec3(p.x * c - p.y * s, p.x * s + p.y * c, p.z)
 }
 
-/**
- * Küpün tamamını otomatik olarak çevirip ilgili yüzü öne getiren ve
- * ardından o katmanı gerçekten kendi ekseninde 90° / 180° döndüren 3D bileşen.
- */
 @Composable
 fun RealRotatingCube3D(
     cubeSize: Int,
@@ -513,17 +609,15 @@ fun RealRotatingCube3D(
     val camRotYAnim = remember { Animatable(-35f) }
     val camRotXAnim = remember { Animatable(28f) }
 
-    // İlgili yüzü kullanıcıya en net gösterecek otomatik kamera açıları
     val (targetCamY, targetCamX) = when (targetFace) {
         "R" -> -58f to 22f
         "L" -> 42f to 22f
         "U" -> -30f to 52f
         "D" -> -30f to -38f
         "B" -> -150f to 24f
-        else -> -25f to 24f // F (Ön)
+        else -> -25f to 24f
     }
 
-    // Küpün tamamı kendi kendine yumuşakça dönüp ilgili yüzü öne getirir
     LaunchedEffect(targetCamY, targetCamX) {
         camRotYAnim.animateTo(targetCamY, animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing))
     }
@@ -531,7 +625,6 @@ fun RealRotatingCube3D(
         camRotXAnim.animateTo(targetCamX, animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing))
     }
 
-    // İlgili katman 90° veya 180° döner
     LaunchedEffect(activeMove, replayKey) {
         if (activeMove == null) {
             layerAngle.snapTo(0f)
@@ -575,16 +668,6 @@ fun RealRotatingCube3D(
             val fov = 5.5f
             val factor = fov / (fov - p.z * 0.35f)
             return Offset(cx + p.x * scale * factor, cy - p.y * scale * factor)
-        }
-
-        fun colorOf(code: String?, defaultColor: ComposeColor): ComposeColor = when (code) {
-            "W" -> ComposeColor(0xFFF5F5F5)
-            "R" -> ComposeColor(0xFFE53935)
-            "G" -> ComposeColor(0xFF43A047)
-            "Y" -> ComposeColor(0xFFFDD835)
-            "O" -> ComposeColor(0xFFFB8C00)
-            "B" -> ComposeColor(0xFF1E88E5)
-            else -> defaultColor
         }
 
         val moveBase = activeMove?.take(1)
@@ -640,7 +723,7 @@ fun RealRotatingCube3D(
 
                     if (iy == cubeSize - 1) {
                         val r = cubeSize - 1 - iz; val c = ix
-                        val col = colorOf(scannedFaces["U"]?.getOrNull(r * cubeSize + c), ComposeColor(0xFFF5F5F5))
+                        val col = composeColorOf(scannedFaces["U"]?.getOrNull(r * cubeSize + c), ComposeColor(0xFFF5F5F5))
                         addSticker(
                             listOf(
                                 Vec3(cx3 - h, cy3 + h, cz3 - h),
@@ -652,7 +735,7 @@ fun RealRotatingCube3D(
                     }
                     if (iy == 0) {
                         val r = iz; val c = ix
-                        val col = colorOf(scannedFaces["D"]?.getOrNull(r * cubeSize + c), ComposeColor(0xFFFDD835))
+                        val col = composeColorOf(scannedFaces["D"]?.getOrNull(r * cubeSize + c), ComposeColor(0xFFFDD835))
                         addSticker(
                             listOf(
                                 Vec3(cx3 - h, cy3 - h, cz3 + h),
@@ -664,7 +747,7 @@ fun RealRotatingCube3D(
                     }
                     if (iz == cubeSize - 1) {
                         val r = cubeSize - 1 - iy; val c = ix
-                        val col = colorOf(scannedFaces["F"]?.getOrNull(r * cubeSize + c), ComposeColor(0xFF43A047))
+                        val col = composeColorOf(scannedFaces["F"]?.getOrNull(r * cubeSize + c), ComposeColor(0xFF43A047))
                         addSticker(
                             listOf(
                                 Vec3(cx3 - h, cy3 + h, cz3 + h),
@@ -676,7 +759,7 @@ fun RealRotatingCube3D(
                     }
                     if (iz == 0) {
                         val r = cubeSize - 1 - iy; val c = cubeSize - 1 - ix
-                        val col = colorOf(scannedFaces["B"]?.getOrNull(r * cubeSize + c), ComposeColor(0xFF1E88E5))
+                        val col = composeColorOf(scannedFaces["B"]?.getOrNull(r * cubeSize + c), ComposeColor(0xFF1E88E5))
                         addSticker(
                             listOf(
                                 Vec3(cx3 + h, cy3 + h, cz3 - h),
@@ -688,7 +771,7 @@ fun RealRotatingCube3D(
                     }
                     if (ix == cubeSize - 1) {
                         val r = cubeSize - 1 - iy; val c = cubeSize - 1 - iz
-                        val col = colorOf(scannedFaces["R"]?.getOrNull(r * cubeSize + c), ComposeColor(0xFFE53935))
+                        val col = composeColorOf(scannedFaces["R"]?.getOrNull(r * cubeSize + c), ComposeColor(0xFFE53935))
                         addSticker(
                             listOf(
                                 Vec3(cx3 + h, cy3 + h, cz3 + h),
@@ -700,7 +783,7 @@ fun RealRotatingCube3D(
                     }
                     if (ix == 0) {
                         val r = cubeSize - 1 - iy; val c = iz
-                        val col = colorOf(scannedFaces["L"]?.getOrNull(r * cubeSize + c), ComposeColor(0xFFFB8C00))
+                        val col = composeColorOf(scannedFaces["L"]?.getOrNull(r * cubeSize + c), ComposeColor(0xFFFB8C00))
                         addSticker(
                             listOf(
                                 Vec3(cx3 - h, cy3 + h, cz3 - h),
@@ -737,7 +820,7 @@ fun RealRotatingCube3D(
 private fun sampleGridColors(bitmap: Bitmap, n: Int): List<String> {
     val w = bitmap.width
     val h = bitmap.height
-    val gridSize = min(w, h) * 0.64f
+    val gridSize = min(w, h) * 0.62f
     val cellSize = gridSize / n.toFloat()
     val startX = (w - gridSize) / 2f
     val startY = (h - gridSize) / 2f
