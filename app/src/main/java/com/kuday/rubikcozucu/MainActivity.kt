@@ -36,9 +36,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.delay
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
 import androidx.compose.ui.graphics.Color as ComposeColor
 
 data class FaceInfo(
@@ -161,6 +163,19 @@ fun RubikScannerScreen() {
     var activeStepIndex by remember { mutableIntStateOf(0) }
     var solverMessage by remember { mutableStateOf<String?>(null) }
     var showSolutionMode by remember { mutableStateOf(false) }
+    var isAutoPlaying by remember { mutableStateOf(false) }
+
+    // Otomatik oynatma zamanlayıcısı
+    LaunchedEffect(isAutoPlaying, showSolutionMode, activeStepIndex, solveSteps.size) {
+        if (isAutoPlaying && showSolutionMode && solveSteps.isNotEmpty()) {
+            delay(2400L)
+            if (activeStepIndex < solveSteps.size - 1) {
+                activeStepIndex++
+            } else {
+                isAutoPlaying = false
+            }
+        }
+    }
 
     fun resetAll() {
         scannedFaces.clear()
@@ -169,6 +184,7 @@ fun RubikScannerScreen() {
         activeStepIndex = 0
         solverMessage = null
         showSolutionMode = false
+        isAutoPlaying = false
         statusText = FACES_ORDER[0].turnInstruction
     }
 
@@ -233,10 +249,10 @@ fun RubikScannerScreen() {
                     Text(
                         text = when {
                             showSolutionMode && solveSteps.isNotEmpty() ->
-                                "3D ÇÖZÜM: ${solveSteps[activeStepIndex].move} (${activeStepIndex + 1}/${solveSteps.size})"
+                                "ADIM ${activeStepIndex + 1}/${solveSteps.size}: ${solveSteps[activeStepIndex].move}"
                             currentFaceIndex < 6 ->
                                 "ŞİMDİ TARA: ${FACES_ORDER[currentFaceIndex].title}"
-                            else -> "✅ 6 YÜZ TAMAMLANDI! 'ÇÖZ' butonuna basın."
+                            else -> "✅ 6 YÜZ TAMAMLANDI! 'ÇÖZ (3D)' butonuna basın."
                         },
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
@@ -253,7 +269,7 @@ fun RubikScannerScreen() {
             }
         }
 
-        // Orta Alan: Tarama Modunda Kamera + 3D Önizleme | Çözüm Modunda Tam Ekran 3D Küp
+        // Orta Alan: Tarama Modunda Kamera + Hareketli 3D Önizleme | Çözüm Modunda Tam Ekran Hareketli 3D Küp
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -306,31 +322,38 @@ fun RubikScannerScreen() {
                     }
                 }
 
-                // Sağ Üst Köşede 3D Küp Yön Göstergesi
+                // Sağ Üst Köşede Hareketli 3D Küp Yön Göstergesi
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(10.dp)
-                        .size(110.dp)
-                        .background(ComposeColor(0xAA000000), RoundedCornerShape(12.dp))
+                        .size(120.dp)
+                        .background(ComposeColor(0xB3000000), RoundedCornerShape(12.dp))
                 ) {
-                    Cube3DView(
+                    val scanMoveHint = when (currentFaceIndex) {
+                        1, 2 -> "U"
+                        3 -> "R"
+                        4 -> "U'"
+                        5 -> "U2"
+                        else -> null
+                    }
+                    AnimatedCube3DView(
                         cubeSize = cubeSize,
                         scannedFaces = scannedFaces,
                         activeFaceKey = if (currentFaceIndex < 6) FACES_ORDER[currentFaceIndex].key else null,
-                        activeMove = null,
+                        activeMove = scanMoveHint,
                         modifier = Modifier.fillMaxSize().padding(6.dp)
                     )
                 }
             } else {
-                // Çözüm Modu: Büyük 3D Küp ve Animasyonlu Yön Oku
+                // Çözüm Modu: Tam Ekran Hareketli 3D Küp ve Animasyonlu Yön Oku
                 val currentMove = solveSteps.getOrNull(activeStepIndex)?.move
-                Cube3DView(
+                AnimatedCube3DView(
                     cubeSize = cubeSize,
                     scannedFaces = scannedFaces,
                     activeFaceKey = currentMove?.take(1),
                     activeMove = currentMove,
-                    modifier = Modifier.fillMaxSize().padding(20.dp)
+                    modifier = Modifier.fillMaxSize().padding(16.dp)
                 )
             }
         }
@@ -383,17 +406,32 @@ fun RubikScannerScreen() {
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         OutlinedButton(
-                            onClick = { if (activeStepIndex > 0) activeStepIndex-- },
+                            onClick = {
+                                isAutoPlaying = false
+                                if (activeStepIndex > 0) activeStepIndex--
+                            },
                             enabled = activeStepIndex > 0,
                             modifier = Modifier.weight(1f)
                         ) {
                             Text("← Önceki")
                         }
                         Button(
-                            onClick = { if (activeStepIndex < solveSteps.size - 1) activeStepIndex++ },
+                            onClick = { isAutoPlaying = !isAutoPlaying },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isAutoPlaying) ComposeColor(0xFFC62828) else ComposeColor(0xFF1565C0)
+                            ),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (isAutoPlaying) "Durdur" else "▶ Otomatik")
+                        }
+                        Button(
+                            onClick = {
+                                isAutoPlaying = false
+                                if (activeStepIndex < solveSteps.size - 1) activeStepIndex++
+                            },
                             enabled = activeStepIndex < solveSteps.size - 1,
                             modifier = Modifier.weight(1f)
                         ) {
@@ -423,7 +461,7 @@ fun RubikScannerScreen() {
                                 statusText = if (currentFaceIndex < 6) {
                                     "Kaydedildi! Şimdi: ${FACES_ORDER[currentFaceIndex].turnInstruction}"
                                 } else {
-                                    "Tüm yüzler tarandı. Şimdi 'ÇÖZ' butonuna basın."
+                                    "Tüm yüzler tarandı. Şimdi 'ÇÖZ (3D)' butonuna basın."
                                 }
                             } else {
                                 statusText = "Görüntü alınamadı, tekrar deneyin."
@@ -441,6 +479,7 @@ fun RubikScannerScreen() {
                             solveSteps = steps
                             activeStepIndex = 0
                             showSolutionMode = true
+                            isAutoPlaying = false
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = ComposeColor(0xFF2E7D32)),
                         modifier = Modifier.weight(1f)
@@ -451,6 +490,7 @@ fun RubikScannerScreen() {
 
                 OutlinedButton(
                     onClick = {
+                        isAutoPlaying = false
                         if (showSolutionMode) {
                             showSolutionMode = false
                         } else if (currentFaceIndex > 0) {
@@ -473,48 +513,46 @@ fun RubikScannerScreen() {
 }
 
 /**
- * Harici 3D kütüphane gerektirmeden Jetpack Compose Canvas ile çizilen
- * izometrik 3 boyutlu Rubik küp ve hareket oku bileşeni.
+ * Hareketli 3 boyutlu izometrik küp:
+ * Aktif hamlenin ait olduğu satırı/sütunu sürekli hareket ettirir
+ * ve üzerinde kayan parlak okla dönüş yönünü net gösterir.
  */
 @Composable
-fun Cube3DView(
+fun AnimatedCube3DView(
     cubeSize: Int,
     scannedFaces: Map<String, List<String>>,
     activeFaceKey: String?,
     activeMove: String?,
     modifier: Modifier = Modifier
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "arrowPulse")
-    val pulse by infiniteTransition.animateFloat(
+    val infiniteTransition = rememberInfiniteTransition(label = "cubeAnim")
+    val progress by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
+            animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
         ),
-        label = "pulse"
+        label = "slideProgress"
     )
 
     Canvas(modifier = modifier) {
         val cx = size.width / 2f
         val cy = size.height / 2f + size.height * 0.04f
-        val s = min(size.width, size.height) * 0.36f
+        val s = min(size.width, size.height) * 0.34f
 
         val cos30 = cos(Math.toRadians(30.0)).toFloat()
         val sin30 = sin(Math.toRadians(30.0)).toFloat()
 
-        // 3D İzometrik eksen vektörleri
-        val vx = Offset(cos30 * s, sin30 * s)   // Sağ-aşağı (Ön yüz genişliği)
-        val vy = Offset(-cos30 * s, sin30 * s)  // Sol-aşağı (Sol/Ön derinliği)
+        // İzometrik 3D eksenler
+        val vx = Offset(cos30 * s, sin30 * s)   // Sağ-aşağı
+        val vy = Offset(-cos30 * s, sin30 * s)  // Sol-aşağı
         val vz = Offset(0f, -s)                 // Yukarı
 
         val pCenter = Offset(cx, cy)
         val pTop = pCenter + vz
-        val pTopRight = pTop + vx
         val pTopLeft = pTop + vy
-        val pTopBack = pTop + vx + vy
-        val pRight = pCenter + vx
-        val pLeft = pCenter + vy
+        val pTopRight = pTop + vx
 
         fun colorOf(code: String?, defaultColor: ComposeColor): ComposeColor {
             return when (code) {
@@ -528,6 +566,13 @@ fun Cube3DView(
             }
         }
 
+        val moveBase = activeMove?.take(1)
+        val isPrime = activeMove?.contains("'") == true
+        val isDouble = activeMove?.contains("2") == true
+
+        // Aktif katmanın kayma miktarı (ileri doğru yumuşak hareket)
+        val slide = sin(progress * Math.PI).toFloat() * 0.14f
+
         fun drawFaceGrid(
             origin: Offset,
             uVec: Offset,
@@ -536,20 +581,62 @@ fun Cube3DView(
             defaultColor: ComposeColor
         ) {
             val colors = scannedFaces[faceKey]
-            val highlight = activeFaceKey == faceKey
-            val pad = 0.06f
+            val pad = 0.07f
 
             for (r in 0 until cubeSize) {
                 for (c in 0 until cubeSize) {
+                    var offset = Offset.Zero
+                    var isMovingCell = false
+
+                    // Hangi karelerin hareket edeceğini belirle
+                    when (moveBase) {
+                        "R" -> {
+                            val onRightCol = (faceKey == "F" || faceKey == "U") && c == cubeSize - 1
+                            val onRightFace = faceKey == "R"
+                            if (onRightCol || onRightFace) {
+                                isMovingCell = true
+                                offset = if (isPrime) -vz * slide else vz * slide
+                            }
+                        }
+                        "L" -> {
+                            val onLeftCol = (faceKey == "F" || faceKey == "U") && c == 0
+                            if (onLeftCol) {
+                                isMovingCell = true
+                                offset = if (isPrime) vz * slide else -vz * slide
+                            }
+                        }
+                        "U" -> {
+                            val onTopRow = (faceKey == "F" || faceKey == "R") && r == 0
+                            val onTopFace = faceKey == "U"
+                            if (onTopRow || onTopFace) {
+                                isMovingCell = true
+                                offset = if (isPrime) vx * slide else -vx * slide
+                            }
+                        }
+                        "D" -> {
+                            val onBottomRow = (faceKey == "F" || faceKey == "R") && r == cubeSize - 1
+                            if (onBottomRow) {
+                                isMovingCell = true
+                                offset = if (isPrime) -vx * slide else vx * slide
+                            }
+                        }
+                        "F" -> {
+                            if (faceKey == "F") {
+                                isMovingCell = true
+                                offset = (if (isPrime) -vy else vy) * (slide * 0.6f)
+                            }
+                        }
+                    }
+
                     val u0 = (c + pad) / cubeSize
                     val u1 = (c + 1 - pad) / cubeSize
                     val v0 = (r + pad) / cubeSize
                     val v1 = (r + 1 - pad) / cubeSize
 
-                    val a = origin + uVec * u0 + vVec * v0
-                    val b = origin + uVec * u1 + vVec * v0
-                    val d = origin + uVec * u1 + vVec * v1
-                    val e = origin + uVec * u0 + vVec * v1
+                    val a = origin + uVec * u0 + vVec * v0 + offset
+                    val b = origin + uVec * u1 + vVec * v0 + offset
+                    val d = origin + uVec * u1 + vVec * v1 + offset
+                    val e = origin + uVec * u0 + vVec * v1 + offset
 
                     val cellPath = Path().apply {
                         moveTo(a.x, a.y)
@@ -562,8 +649,8 @@ fun Cube3DView(
                     drawPath(cellPath, colorOf(code, defaultColor))
                     drawPath(
                         cellPath,
-                        color = if (highlight) ComposeColor(0xFFFFD54F) else ComposeColor.Black,
-                        style = Stroke(width = if (highlight) 3.5f + pulse * 2f else 2f)
+                        color = if (isMovingCell || activeFaceKey == faceKey) ComposeColor(0xFFFFD54F) else ComposeColor.Black,
+                        style = Stroke(width = if (isMovingCell) 4.5f else 2f)
                     )
                 }
             }
@@ -576,55 +663,49 @@ fun Cube3DView(
         // Sağ Yüz (R - Kırmızı)
         drawFaceGrid(pTopRight, -vx + vx, -vz, "R", ComposeColor(0xFFD32F2F))
 
-        // Aktif Hamle Varsa 3D Yön Oku Çiz
-        if (activeMove != null) {
-            val isPrime = activeMove.contains("'")
-            val isDouble = activeMove.contains("2")
+        // Hareketli Büyük Ok (Başlangıçtan bitişe sürekli kayar)
+        if (moveBase != null) {
             val arrowColor = if (isDouble) ComposeColor(0xFF4FC3F7) else ComposeColor(0xFFFFD54F)
-            val strokeW = 10f + pulse * 4f
+            val strokeW = 11f
 
-            val start: Offset
-            val end: Offset
-            when (activeMove.take(1)) {
+            val baseStart: Offset
+            val baseEnd: Offset
+            when (moveBase) {
                 "R" -> {
-                    start = if (isPrime) Offset(cx + s * 0.45f, cy - s * 0.35f) else Offset(cx + s * 0.45f, cy + s * 0.35f)
-                    end = if (isPrime) Offset(cx + s * 0.45f, cy + s * 0.45f) else Offset(cx + s * 0.45f, cy - s * 0.45f)
+                    baseStart = if (isPrime) Offset(cx + s * 0.42f, cy - s * 0.45f) else Offset(cx + s * 0.42f, cy + s * 0.45f)
+                    baseEnd = if (isPrime) Offset(cx + s * 0.42f, cy + s * 0.45f) else Offset(cx + s * 0.42f, cy - s * 0.45f)
                 }
                 "L" -> {
-                    start = if (isPrime) Offset(cx - s * 0.45f, cy + s * 0.35f) else Offset(cx - s * 0.45f, cy - s * 0.35f)
-                    end = if (isPrime) Offset(cx - s * 0.45f, cy - s * 0.45f) else Offset(cx - s * 0.45f, cy + s * 0.45f)
+                    baseStart = if (isPrime) Offset(cx - s * 0.42f, cy + s * 0.45f) else Offset(cx - s * 0.42f, cy - s * 0.45f)
+                    baseEnd = if (isPrime) Offset(cx - s * 0.42f, cy - s * 0.45f) else Offset(cx - s * 0.42f, cy + s * 0.45f)
                 }
                 "U" -> {
-                    start = if (isPrime) Offset(cx - s * 0.5f, cy - s * 0.72f) else Offset(cx + s * 0.5f, cy - s * 0.72f)
-                    end = if (isPrime) Offset(cx + s * 0.5f, cy - s * 0.72f) else Offset(cx - s * 0.5f, cy - s * 0.72f)
+                    baseStart = if (isPrime) Offset(cx - s * 0.55f, cy - s * 0.68f) else Offset(cx + s * 0.55f, cy - s * 0.68f)
+                    baseEnd = if (isPrime) Offset(cx + s * 0.55f, cy - s * 0.68f) else Offset(cx - s * 0.55f, cy - s * 0.68f)
                 }
                 "D" -> {
-                    start = if (isPrime) Offset(cx + s * 0.5f, cy + s * 0.65f) else Offset(cx - s * 0.5f, cy + s * 0.65f)
-                    end = if (isPrime) Offset(cx - s * 0.5f, cy + s * 0.65f) else Offset(cx + s * 0.5f, cy + s * 0.65f)
+                    baseStart = if (isPrime) Offset(cx + s * 0.55f, cy + s * 0.62f) else Offset(cx - s * 0.55f, cy + s * 0.62f)
+                    baseEnd = if (isPrime) Offset(cx - s * 0.55f, cy + s * 0.62f) else Offset(cx + s * 0.55f, cy + s * 0.62f)
                 }
                 else -> {
-                    start = if (isPrime) Offset(cx + s * 0.3f, cy - s * 0.1f) else Offset(cx - s * 0.3f, cy - s * 0.1f)
-                    end = if (isPrime) Offset(cx - s * 0.3f, cy + s * 0.35f) else Offset(cx + s * 0.3f, cy + s * 0.35f)
+                    baseStart = if (isPrime) Offset(cx + s * 0.35f, cy - s * 0.1f) else Offset(cx - s * 0.35f, cy - s * 0.1f)
+                    baseEnd = if (isPrime) Offset(cx - s * 0.35f, cy + s * 0.35f) else Offset(cx + s * 0.35f, cy + s * 0.35f)
                 }
             }
 
-            drawLine(
-                color = arrowColor,
-                start = start,
-                end = end,
-                strokeWidth = strokeW,
-                cap = StrokeCap.Round
-            )
-            // Ok ucu
-            val dir = (end - start)
-            val len = kotlin.math.sqrt(dir.x * dir.x + dir.y * dir.y).coerceAtLeast(1f)
+            // Okun ilerleme animasyonu
+            val animEnd = baseStart + (baseEnd - baseStart) * (0.35f + 0.65f * progress)
+            drawLine(arrowColor, baseStart, animEnd, strokeW, cap = StrokeCap.Round)
+
+            val dir = animEnd - baseStart
+            val len = sqrt(dir.x * dir.x + dir.y * dir.y).coerceAtLeast(1f)
             val ux = dir.x / len
             val uy = dir.y / len
-            val headLen = 28f
-            val p1 = Offset(end.x - ux * headLen - uy * 14f, end.y - uy * headLen + ux * 14f)
-            val p2 = Offset(end.x - ux * headLen + uy * 14f, end.y - uy * headLen - ux * 14f)
-            drawLine(arrowColor, end, p1, strokeW, cap = StrokeCap.Round)
-            drawLine(arrowColor, end, p2, strokeW, cap = StrokeCap.Round)
+            val headLen = 30f
+            val p1 = Offset(animEnd.x - ux * headLen - uy * 15f, animEnd.y - uy * headLen + ux * 15f)
+            val p2 = Offset(animEnd.x - ux * headLen + uy * 15f, animEnd.y - uy * headLen - ux * 15f)
+            drawLine(arrowColor, animEnd, p1, strokeW, cap = StrokeCap.Round)
+            drawLine(arrowColor, animEnd, p2, strokeW, cap = StrokeCap.Round)
         }
     }
 }
